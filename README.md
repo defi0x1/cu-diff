@@ -26,7 +26,7 @@ both builds. See an [example report](docs/report.md).
 
 - **Measures syscalls.** Every syscall is wrapped, and the compute meter is read
   before and after the call. Prices are never estimated.
-- **Accounts for everything.** Each case also runs in an unmodified LiteSVM. The
+- **Accounts for everything.** Each case also runs without any instrumentation. The
   attributed units must add up to its total, or the run fails with an error.
 - **Follows CPI.** A callee's cost is shown inside the call that invoked it and
   is counted once.
@@ -113,22 +113,23 @@ the JIT only supports x86-64.
 
 | Case | Compute units | LiteSVM | cu-diff |
 | --- | ---: | ---: | ---: |
-| SPL Token `Transfer` | 4,645 | 23 µs | 93 µs |
+| SPL Token `Transfer` | 4,645 | 23 µs | 98 µs |
 | `regress_v2`, 256 bytes, one CPI | 4,616 | 19 µs | 61 µs |
-| Arithmetic loop | 300,143 | 0.46 ms | 4.3 ms |
+| Arithmetic loop | 300,143 | 0.47 ms | 4.6 ms |
 | Loop that runs out of units | 1,400,000 | 2.8 ms | 29 ms |
 
 | Step | Time |
 | --- | ---: |
 | Deploy one build with its accounts | 2.9 ms |
-| Turn a trace of 1.4M steps into a call tree | 1.5 ms |
+| Turn a synthetic trace of 1.4M steps into a call tree | 1.6 ms |
 | Compare two call trees (`Transfer`) | 2.9 µs |
 
 cu-diff runs each case twice, once traced and once plain to check the total. Most
 of the added time is the VM recording its trace, which takes 96 bytes per
 instruction. cu-diff reads that trace and the program text in place, without
-copying them. The call tree uses 24 bytes per frame. A transaction that spends
-all 1.4M units peaks at about 300 MB, nearly all of it the trace.
+copying them. The call tree uses 24 bytes per frame. Memory grows with the number
+of executed instructions: the loop that runs out of units peaks at about 300 MB,
+nearly all of it the trace.
 
 ## How it is tested
 
@@ -163,8 +164,8 @@ exactly one frame.
 
 | What Rattle offers | What it would add here |
 | --- | --- |
-| `requires` and `ensures` contracts, checked at build time | The units add up for every possible trace. Today that is tested on 19 cases and checked again on each run. |
-| Proven array indexing, without a runtime check | No bounds checks in a loop that runs up to 1.4M times. |
+| `requires` and `ensures` contracts, checked at build time | The units add up for every trace a VM can produce, once "valid trace" is written down as a precondition. Today that is tested on 19 cases and checked again on each run. |
+| Array indexing without a runtime check, where the index is proven | With program counters proven in range, no bounds checks in a loop that runs up to 1.4M times. |
 | Several implementations that meet one specification | A faster walk could replace the simple one with a proof that the result is the same. |
 | A verified backend, down to x86-64 machine code | The proof covers the compiled loop, not only its source. |
 

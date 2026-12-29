@@ -29,7 +29,7 @@ pub mod tree;
 pub mod walk;
 
 pub use {
-    diff::{Cost, Diff, Frame, Row},
+    diff::{Cost, Diff, Frame, Own, Row},
     markdown::markdown,
     profile::{Harness, Outcome, Profile},
     report::text,

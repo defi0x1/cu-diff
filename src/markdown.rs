@@ -4,7 +4,7 @@ use {
     crate::{
         diff::{Diff, Frame},
         profile::Profile,
-        report::{change, warnings},
+        report::{MOVED, change, warnings},
         tree::Kind,
     },
     std::fmt::Write,
@@ -43,11 +43,25 @@ fn case(out: &mut String, name: &str, before: &Profile, after: &Profile, diff: &
     for warning in warnings {
         writeln!(out, "- **Warning:** {}", escape(&warning)).unwrap();
     }
-    if diff.rows.is_empty() {
+    if !diff.root.changed() {
         out.push_str("\nNo frame changed.\n");
         return;
     }
+    if diff.rows.is_empty() {
+        writeln!(out, "\n{MOVED}").unwrap();
+    } else {
+        rows(out, diff);
+    }
 
+    out.push_str(
+        "\n### Call tree\n\nUnits including callees. Frames below an unchanged one are left out.\n\n\
+         ```text\n   before     after    change  frame\n",
+    );
+    tree(out, &diff.root, 0);
+    out.push_str("```\n");
+}
+
+fn rows(out: &mut String, diff: &Diff) {
     out.push_str(
         "\n### What changed\n\nUnits spent in the frame itself, without its callees.\n\n\
          | Change | Before | After | Calls | Kind | Frame |\n\
@@ -63,8 +77,8 @@ fn case(out: &mut String, name: &str, before: &Profile, after: &Profile, diff: &
             out,
             "| {:+} | {} | {} | {calls} | {} | `{}` |",
             row.delta(),
-            row.before.self_cu,
-            row.after.self_cu,
+            row.before.cu,
+            row.after.cu,
             match row.kind {
                 Kind::Program => "program",
                 Kind::Function => "function",
@@ -75,13 +89,6 @@ fn case(out: &mut String, name: &str, before: &Profile, after: &Profile, diff: &
         )
         .unwrap();
     }
-
-    out.push_str(
-        "\n### Call tree\n\nUnits including callees. Frames below an unchanged one are left out.\n\n\
-         ```text\n   before     after    change  frame\n",
-    );
-    tree(out, &diff.root, 0);
-    out.push_str("```\n");
 }
 
 fn tree(out: &mut String, frame: &Frame, level: usize) {
@@ -96,16 +103,11 @@ fn tree(out: &mut String, frame: &Frame, level: usize) {
         indent = level * 2,
     )
     .unwrap();
-    if changed(frame) {
+    if frame.changed() {
         for child in &frame.children {
             tree(out, child, level + 1);
         }
     }
-}
-
-/// Changes can cancel out, so an equal total does not mean equal callees.
-fn changed(frame: &Frame) -> bool {
-    frame.before != frame.after || frame.children.iter().any(changed)
 }
 
 fn escape(text: &str) -> String {

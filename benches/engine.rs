@@ -1,6 +1,8 @@
-//! `attribution` is the time to turn the largest possible trace into a tree.
+//! `attribution` walks a synthetic trace of the largest possible size: a loop of
+//! calls to one small function, without syscalls.
 //! `case` runs one case with full attribution, `litesvm` runs the same
-//! transaction in plain LiteSVM, so the difference is the price of profiling.
+//! transaction in plain LiteSVM, including
+//! building it, so the difference is the price of profiling.
 
 use {
     criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main},
@@ -72,14 +74,14 @@ fn profile(c: &mut Criterion) {
             b.iter(|| black_box(harness.run(&scenario.cases[0]).unwrap()))
         });
 
-        let (svm, transaction) = plain(&scenario, build);
+        let (svm, payer) = plain(&scenario, build);
         c.bench_function(&format!("litesvm/{case}"), |b| {
-            b.iter(|| black_box(svm.clone().send_transaction(transaction.clone()).is_ok()))
+            b.iter(|| black_box(send(svm.clone(), &scenario, &payer)))
         });
     }
 }
 
-fn plain(scenario: &Scenario, build: &str) -> (LiteSVM, Transaction) {
+fn plain(scenario: &Scenario, build: &str) -> (LiteSVM, Keypair) {
     let mut budget = ComputeBudget::new_with_defaults(true);
     budget.compute_unit_limit = 1_400_000;
     let mut svm = LiteSVM::new()
@@ -99,6 +101,10 @@ fn plain(scenario: &Scenario, build: &str) -> (LiteSVM, Transaction) {
     }
     let payer = Keypair::new();
     svm.airdrop(&payer.pubkey(), 1_000_000_000).unwrap();
+    (svm, payer)
+}
+
+fn send(mut svm: LiteSVM, scenario: &Scenario, payer: &Keypair) -> bool {
     let case = &scenario.cases[0];
     let instruction = Instruction {
         program_id: scenario.program_id,
@@ -115,7 +121,8 @@ fn plain(scenario: &Scenario, build: &str) -> (LiteSVM, Transaction) {
     };
     let blockhash = svm.latest_blockhash();
     let message = Message::new_with_blockhash(&[instruction], Some(&payer.pubkey()), &blockhash);
-    (svm, Transaction::new_unsigned(message))
+    svm.send_transaction(Transaction::new_unsigned(message))
+        .is_ok()
 }
 
 fn setup(c: &mut Criterion) {

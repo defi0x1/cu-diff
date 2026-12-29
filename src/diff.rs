@@ -29,27 +29,40 @@ impl Frame {
     pub fn delta(&self) -> i64 {
         i64::from(self.after.total) - i64::from(self.before.total)
     }
+
+    /// Changes can cancel out, so an equal total does not mean equal callees.
+    pub fn changed(&self) -> bool {
+        self.before != self.after || self.children.iter().any(Self::changed)
+    }
 }
 
-/// Costs of one function or syscall summed over all its callers.
+/// What a frame spent itself, without its callees.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Own {
+    pub calls: u32,
+    pub cu: u32,
+}
+
+/// Own costs of one function or syscall, summed over all its callers.
 #[derive(Debug)]
 pub struct Row {
     pub kind: Kind,
     pub name: String,
-    pub before: Cost,
-    pub after: Cost,
+    pub before: Own,
+    pub after: Own,
 }
 
 impl Row {
-    /// Change in the frame's own cost. These add up to the total change.
+    /// These add up to the total change.
     pub fn delta(&self) -> i64 {
-        i64::from(self.after.self_cu) - i64::from(self.before.self_cu)
+        i64::from(self.after.cu) - i64::from(self.before.cu)
     }
 }
 
 pub struct Diff {
     pub root: Frame,
-    /// Changed frames, largest change first.
+    /// Frames whose own cost or number of calls changed, largest change first.
+    /// Empty when the same work only moved to other callers.
     pub rows: Vec<Row>,
 }
 
@@ -129,7 +142,7 @@ fn cost(side: Side) -> Cost {
     })
 }
 
-type Sums = BTreeMap<(String, u8), (Kind, Cost, Cost)>;
+type Sums = BTreeMap<(String, u8), (Kind, Own, Own)>;
 
 fn accumulate(frame: &Frame, program: &str, sums: &mut Sums) {
     // The same syscall in another program is a different cause.
@@ -145,16 +158,63 @@ fn accumulate(frame: &Frame, program: &str, sums: &mut Sums) {
     };
     let (_, before, after) = sums.entry((name, frame.kind as u8)).or_insert((
         frame.kind,
-        Cost::default(),
-        Cost::default(),
+        Own::default(),
+        Own::default(),
     ));
     for (sum, cost) in [(before, frame.before), (after, frame.after)] {
         sum.calls += cost.calls;
-        sum.self_cu += cost.self_cu;
-        // Recursion would count a callee's total more than once.
-        sum.total = sum.total.max(cost.total);
+        sum.cu += cost.self_cu;
     }
     for child in &frame.children {
         accumulate(child, program, sums);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use {super::*, crate::profile::Outcome};
+
+    /// A program whose functions `first` and `second` each make one call.
+    fn profile(callees: [(&str, u32); 2]) -> Profile {
+        let mut tree = Tree::default();
+        let name = tree.intern("program");
+        let root = tree.root(Kind::Program, name);
+        for (caller, (callee, cu)) in ["first", "second"].into_iter().zip(callees) {
+            let (caller, callee) = (tree.intern(caller), tree.intern(callee));
+            let caller = tree.child(root, Kind::Function, caller);
+            tree.charge(caller, 1, 5);
+            let callee = tree.child(caller, Kind::Function, callee);
+            tree.charge(callee, 1, cu);
+        }
+        Profile {
+            compute_units: u64::from(tree.total(root)),
+            tree,
+            root,
+            outcome: Outcome::default(),
+        }
+    }
+
+    #[test]
+    fn rows_leave_out_callers_of_what_changed() {
+        let diff = Diff::new(
+            &profile([("left", 10), ("right", 10)]),
+            &profile([("left", 30), ("right", 10)]),
+        );
+        let names: Vec<_> = diff.rows.iter().map(|row| row.name.as_str()).collect();
+        assert_eq!(names, ["left"]);
+        assert_eq!(diff.rows[0].delta(), 20);
+    }
+
+    #[test]
+    fn moved_work_is_a_change_without_rows() {
+        let before = profile([("left", 10), ("right", 10)]);
+        let after = profile([("right", 10), ("left", 10)]);
+        let diff = Diff::new(&before, &after);
+        assert!(diff.rows.is_empty() && diff.root.changed());
+        let text = crate::text("a", &before, &after, &diff, 10);
+        assert!(text.contains("moved to other callers"));
+        let markdown = crate::markdown(&[("a", before, after, diff)]);
+        assert!(markdown.contains("moved to other callers"));
+        assert!(markdown.contains("### Call tree"));
     }
 }

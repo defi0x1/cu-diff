@@ -47,10 +47,11 @@ pub struct Profile {
 
 /// Everything a caller of the program can observe, to tell an optimization
 /// from a change in behavior.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Outcome {
     pub error: Option<String>,
-    pub return_data: Vec<u8>,
+    /// The program that set the data, and the data.
+    pub return_data: (Address, Vec<u8>),
     pub accounts: Vec<Option<Account>>,
     pub logs: Vec<String>,
 }
@@ -75,7 +76,7 @@ pub struct Harness {
     /// Traces programs and meters syscalls. Crashes cost only what was executed,
     /// so every unit has a cause.
     traced: LiteSVM,
-    /// Unmodified LiteSVM with mainnet's features, which decides the real cost.
+    /// LiteSVM without tracing or metering, which decides the real cost.
     plain: LiteSVM,
     program_id: Address,
     payer: Keypair,
@@ -87,11 +88,7 @@ impl Harness {
         let payer = Keypair::new_from_array([1; 32]);
         let mut features = LiteSVM::mainnet_feature_set();
         features.deactivate(&deplete_cu_meter_on_vm_failure::ID);
-        let traced = LiteSVM::new_debuggable(true)
-            .with_feature_set(features)
-            // `Consumed` needs the runtime's own lines, however much is logged.
-            .with_log_bytes_limit(None);
-        // Loads the bundled programs again, this time with metered syscalls.
+        let traced = LiteSVM::new_debuggable(true).with_feature_set(features); // Loads the bundled programs again, this time with metered syscalls.
         let traced = meter::install(traced).with_default_programs();
         let mut traced = prepare(traced, scenario, build, &payer)?;
         let plain = prepare(LiteSVM::new(), scenario, build, &payer)?;
@@ -168,7 +165,7 @@ impl Harness {
             compute_units,
             outcome: Outcome {
                 error,
-                return_data: meta.return_data.data,
+                return_data: (meta.return_data.program_id, meta.return_data.data),
                 accounts: case
                     .accounts
                     .iter()
@@ -191,7 +188,12 @@ fn prepare(svm: LiteSVM, scenario: &Scenario, build: &Path, payer: &Keypair) -> 
     let deeper_cpi = LiteSVM::mainnet_feature_set().is_active(&raise_cpi_nesting_limit_to_8::ID);
     let mut budget = ComputeBudget::new_with_defaults(deeper_cpi);
     budget.compute_unit_limit = COMPUTE_UNIT_LIMIT;
-    let mut svm = svm.with_compute_budget(budget).with_sigverify(false);
+    let mut svm = svm
+        .with_compute_budget(budget)
+        .with_sigverify(false)
+        // The default limit would hide differences between long logs, and drop
+        // the runtime's own lines that `Consumed` reads.
+        .with_log_bytes_limit(None);
     for (id, path) in &scenario.programs {
         let id = id.parse().map_err(|_| anyhow!("invalid address {id:?}"))?;
         deploy(&mut svm, id, path)?;

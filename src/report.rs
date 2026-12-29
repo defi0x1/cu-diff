@@ -5,6 +5,9 @@ use {
     std::fmt::Write,
 };
 
+/// Shown when only the call tree differs.
+pub const MOVED: &str = "The same work moved to other callers, at the same cost.";
+
 /// Describes one case. Shows at most `limit` changed frames.
 pub fn text(name: &str, before: &Profile, after: &Profile, diff: &Diff, limit: usize) -> String {
     let mut out = String::new();
@@ -21,6 +24,9 @@ pub fn text(name: &str, before: &Profile, after: &Profile, diff: &Diff, limit: u
         writeln!(out, "  warning: {warning}").unwrap();
     }
     if diff.rows.is_empty() {
+        if diff.root.changed() {
+            writeln!(out, "  {MOVED}").unwrap();
+        }
         return out;
     }
 
@@ -35,7 +41,7 @@ pub fn text(name: &str, before: &Profile, after: &Profile, diff: &Diff, limit: u
             out,
             "  {:>+9}  {:>17}  {:>13}  {}{}",
             row.delta(),
-            format!("{} -> {}", row.before.self_cu, row.after.self_cu),
+            format!("{} -> {}", row.before.cu, row.after.cu),
             format!("{} -> {}", row.before.calls, row.after.calls),
             row.name,
             if row.kind == Kind::Syscall {

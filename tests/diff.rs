@@ -90,7 +90,7 @@ fn names_the_planted_causes() {
     assert_eq!(diff.rows[1].kind, Kind::Syscall);
     // Logging is priced per byte above 100, so the 256-byte message costs 256.
     let log = row(diff, "sol_log_").unwrap();
-    assert_eq!((log.before.self_cu, log.after.self_cu), (100, 256));
+    assert_eq!((log.before.cu, log.after.cu), (100, 256));
 
     for same in [
         "regress::notify",
