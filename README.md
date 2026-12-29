@@ -112,14 +112,14 @@ the JIT only supports x86-64.
 
 | Case | Compute units | LiteSVM | cu-diff |
 | --- | ---: | ---: | ---: |
-| SPL Token `Transfer` | 4,645 | 23 µs | 95 µs |
+| SPL Token `Transfer` | 4,645 | 23 µs | 93 µs |
 | `regress_v2`, 256 bytes, one CPI | 4,616 | 19 µs | 61 µs |
-| Arithmetic loop | 300,143 | 0.46 ms | 4.4 ms |
-| Loop that runs out of units | 1,400,000 | 2.7 ms | 28 ms |
+| Arithmetic loop | 300,143 | 0.46 ms | 4.3 ms |
+| Loop that runs out of units | 1,400,000 | 2.8 ms | 29 ms |
 
 | Step | Time |
 | --- | ---: |
-| Deploy one build with its accounts | 2.8 ms |
+| Deploy one build with its accounts | 2.9 ms |
 | Turn a trace of 1.4M steps into a call tree | 1.5 ms |
 | Compare two call trees (`Transfer`) | 2.9 µs |
 
