@@ -2,7 +2,7 @@
 name = "cu-diff"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.93"
+rust-version = "1.97.1"
 description = "Explain why two builds of a Solana program cost different compute units"
 license = "MIT"
 readme = "README.md"

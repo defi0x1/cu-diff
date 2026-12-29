@@ -22,7 +22,6 @@ use {
     solana_transaction::{Transaction, sanitized::SanitizedTransaction},
     solana_transaction_context::{IndexOfAccount, instruction::InstructionContext},
     std::{
-        borrow::Borrow,
         collections::HashMap,
         fs,
         path::Path,
@@ -88,7 +87,10 @@ impl Harness {
         let payer = Keypair::new_from_array([1; 32]);
         let mut features = LiteSVM::mainnet_feature_set();
         features.deactivate(&deplete_cu_meter_on_vm_failure::ID);
-        let traced = LiteSVM::new_debuggable(true).with_feature_set(features);
+        let traced = LiteSVM::new_debuggable(true)
+            .with_feature_set(features)
+            // `Consumed` needs the runtime's own lines, however much is logged.
+            .with_log_bytes_limit(None);
         // Loads the bundled programs again, this time with metered syscalls.
         let traced = meter::install(traced).with_default_programs();
         let mut traced = prepare(traced, scenario, build, &payer)?;
@@ -297,15 +299,16 @@ impl InvocationInspectCallback for Recorder {
             events,
             ..Recorded::default()
         };
-        let recorded = Mutex::new(&mut *recorded);
+        let logs = context.get_log_collector();
+        let logs = logs.as_ref().map(|logs| logs.borrow());
+        let lines = match &logs {
+            Some(logs) => logs.get_recorded_content(),
+            None => &[],
+        };
+        let state = Mutex::new((&mut *recorded, Consumed(lines.iter())));
         context.iterate_vm_traces(&|instruction, executable, trace| {
-            self.record(
-                &mut recorded.lock().unwrap(),
-                svm,
-                instruction,
-                executable,
-                trace,
-            );
+            let (recorded, consumed) = &mut *state.lock().unwrap();
+            self.record(recorded, consumed, svm, instruction, executable, trace);
         });
     }
 }
@@ -314,6 +317,7 @@ impl Recorder {
     fn record(
         &self,
         recorded: &mut Recorded,
+        consumed: &mut Consumed,
         svm: &LiteSVM,
         instruction: InstructionContext,
         executable: &Executable,
@@ -346,6 +350,21 @@ impl Recorder {
         tree.charge(root, 1, 0);
         roots.insert(index, root);
 
+        // The JIT checks the meter once per block, so a program that runs out of
+        // units leaves a few steps in its trace that were never charged.
+        let trace = match consumed.next(program_id) {
+            Some(units) => {
+                let syscalls: u32 = events
+                    .iter()
+                    .filter(|event| event.instruction == index)
+                    .map(|event| event.cost)
+                    .sum();
+                let charged = units.saturating_sub(syscalls) as usize;
+                &trace[..trace.len().min(charged)]
+            }
+            None => trace,
+        };
+
         let mut names: HashMap<usize, u32> = HashMap::new();
         let own = events
             .iter()
@@ -367,13 +386,26 @@ impl Recorder {
     }
 }
 
+/// Reads what the runtime says each invocation consumed. It logs one line when an
+/// invocation ends, which is also the order of the traces.
+struct Consumed<'a>(std::slice::Iter<'a, String>);
+
+impl Consumed<'_> {
+    fn next(&mut self, program_id: &Address) -> Option<u32> {
+        // Programs cannot forge this, their own lines start with "Program log: ".
+        let prefix = format!("Program {program_id} consumed ");
+        self.0
+            .find_map(|line| line.strip_prefix(&prefix)?.split(' ').next()?.parse().ok())
+    }
+}
+
 /// An event together with the place to store who made the call.
 struct Call<'a> {
     event: &'a SyscallEvent,
     caller: &'a mut Option<NodeId>,
 }
 
-impl Borrow<SyscallEvent> for Call<'_> {
+impl std::borrow::Borrow<SyscallEvent> for Call<'_> {
     fn borrow(&self) -> &SyscallEvent {
         self.event
     }

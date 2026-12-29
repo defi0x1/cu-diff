@@ -4,7 +4,7 @@ Explains why two builds of a Solana program cost different compute units.
 
 Give it two `.so` files and the instructions to run. It executes both in
 [LiteSVM](https://github.com/LiteSVM/litesvm), assigns every compute unit to the
-function or syscall that spent it, and lists what changed.
+function, syscall or runtime penalty that spent it, and lists what changed.
 
 ```console
 $ cu-diff before.so after.so --scenario scenario.json --html report.html
@@ -32,7 +32,7 @@ long: 3180 -> 4616 CU (+45.2%)
 - **Checks behavior.** A build can be cheaper because it does less. You get a
   warning when the result, return data, accounts or logs differ.
 - **Works on stripped programs.** Functions without a symbol are named after a
-  hash of their code, so unchanged functions still line up.
+  hash of their code, so unchanged functions usually line up.
 
 ## Example: a hidden price
 
@@ -60,7 +60,7 @@ cargo run --release -- fixtures/spl_memo-1.0.0.so fixtures/spl_memo-4.0.0.so \
 cargo install --locked --git https://github.com/defi0x1/cu-diff
 ```
 
-Needs Rust 1.93 or newer.
+Needs Rust 1.97.1 or newer.
 
 For readable function names, compare builds that still have their symbols.
 `cargo build-sbf` strips the file in `target/deploy`. The unstripped one is
@@ -115,20 +115,19 @@ the JIT only supports x86-64.
 | SPL Token `Transfer` | 4,645 | 23 µs | 95 µs |
 | `regress_v2`, 256 bytes, one CPI | 4,616 | 19 µs | 61 µs |
 | Arithmetic loop | 300,143 | 0.46 ms | 4.4 ms |
-| Largest possible transaction | 1,400,000 | 2.7 ms | 28 ms |
+| Loop that runs out of units | 1,400,000 | 2.7 ms | 28 ms |
 
 | Step | Time |
 | --- | ---: |
-| Load one build and its scenario | 2.8 ms |
+| Deploy one build with its accounts | 2.8 ms |
 | Turn a trace of 1.4M steps into a call tree | 1.5 ms |
 | Compare two call trees (`Transfer`) | 2.9 µs |
 
 cu-diff runs each case twice, once traced and once plain to check the total. Most
 of the added time is the VM recording its trace, which takes 96 bytes per
-instruction. cu-diff reads that trace, the program text and the symbol names in
-place, without copying them. The call tree uses 24 bytes per frame. Peak memory
-for a transaction that spends all 1.4M units is about 300 MB, nearly all of it the
-trace.
+instruction. cu-diff reads that trace and the program text in place, without
+copying them. The call tree uses 24 bytes per frame. A transaction that spends
+all 1.4M units peaks at about 300 MB, nearly all of it the trace.
 
 ## How it is tested
 
@@ -147,7 +146,8 @@ trace.
 - A case is a single instruction. Transactions with several are not supported.
 - An inlined function is part of its caller.
 - Without symbols, a function that changed gets a new name. It then appears as
-  one removed and one added function.
+  one removed and one added function. The hash leaves out call targets and wide
+  constants, so two functions that differ only there share a name.
 - The runtime takes all remaining units when a program crashes. The report shows
   them as one separate entry, not under the function that crashed.
 
