@@ -16,7 +16,7 @@
 //! ```
 
 mod diff;
-mod html;
+mod markdown;
 #[doc(hidden)]
 pub mod meter;
 mod profile;
@@ -30,7 +30,7 @@ pub mod walk;
 
 pub use {
     diff::{Cost, Diff, Frame, Row},
-    html::html,
+    markdown::markdown,
     profile::{Harness, Outcome, Profile},
     report::text,
     scenario::{AccountRef, AccountState, Case, Scenario},

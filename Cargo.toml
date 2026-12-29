@@ -6,9 +6,9 @@ rust-version = "1.97.1"
 description = "Explain why two builds of a Solana program cost different compute units"
 license = "MIT"
 readme = "README.md"
-keywords = ["solana", "sbf", "profiler", "compute-units", "flamegraph"]
+keywords = ["solana", "sbf", "profiler", "compute-units"]
 categories = ["development-tools::profiling", "command-line-utilities"]
-exclude = ["fixtures/regress", "docs"]
+exclude = ["fixtures/regress"]
 
 [dependencies]
 agave-feature-set = "~4.3.2"

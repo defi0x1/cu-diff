@@ -1,7 +1,7 @@
 //! Runs real programs and checks the causes the diff reports.
 
 use {
-    cu_diff::{Diff, Frame, Harness, Kind, Profile, Row, Scenario, html, text},
+    cu_diff::{Diff, Frame, Harness, Kind, Profile, Row, Scenario, markdown, text},
     std::path::PathBuf,
 };
 
@@ -212,14 +212,15 @@ fn a_changed_failure_is_reported() {
     assert!(report.contains("more frames"));
 }
 
+/// `docs/report.md` is linked from the README, so it must stay true.
 #[test]
-fn html_report_is_self_contained() {
-    let cases = compare("regress", "regress_v1", "regress_v2");
-    let cases: Vec<_> = cases
+fn markdown_report_matches_the_documented_one() {
+    let names = ["short", "long", "empty"];
+    let cases: Vec<_> = compare("regress", "regress_v1", "regress_v2")
         .into_iter()
-        .map(|(_, before, after, diff)| ("a <case>", before, after, diff))
+        .zip(names)
+        .map(|((_, before, after, diff), name)| (name, before, after, diff))
         .collect();
-    let page = html(&cases);
-    assert!(page.contains("a &lt;case&gt;") && page.contains("regress::checksum"));
-    assert!(!page.contains("http"), "no external resources");
+    let documented = std::fs::read_to_string(path("docs/report.md")).unwrap();
+    assert_eq!(markdown(&cases), documented);
 }

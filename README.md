@@ -7,7 +7,7 @@ Give it two `.so` files and the instructions to run. It executes both in
 function, syscall or runtime penalty that spent it, and lists what changed.
 
 ```console
-$ cu-diff before.so after.so --scenario scenario.json --html report.html
+$ cu-diff before.so after.so --scenario scenario.json --markdown report.md
 long: 3180 -> 4616 CU (+45.2%)
   instructions +1280, syscalls +156
   warning: the builds do not behave the same, different logs
@@ -19,7 +19,8 @@ long: 3180 -> 4616 CU (+45.2%)
          +2         393 -> 395         1 -> 1  program
 ```
 
-![Flame graphs of both builds on the same scale](docs/report.png)
+`--markdown` also writes a report with every changed frame and the call tree of
+both builds. See an [example report](docs/report.md).
 
 ## What it does
 
@@ -151,13 +152,27 @@ all 1.4M units peaks at about 300 MB, nearly all of it the trace.
 - The runtime takes all remaining units when a program crashes. The report shows
   them as one separate entry, not under the function that crashed.
 
-## Related tools
+## Planned experiment: Rattle
 
-[`pina_profile`](https://crates.io/crates/pina_profile) profiles a single build,
-maps costs to source lines, and compares static estimates with a baseline.
-[Mollusk](https://github.com/anza-xyz/mollusk) has a compute unit bencher that
-tracks totals. cu-diff compares two executions, including measured syscall
-costs.
+[Rattle](https://github.com/anthropics/rattle) is a Rust-like language from
+Anthropic in which the compiler checks proofs about your code. This repository is
+plain Rust and contains no Rattle yet. The attribution step in
+[`walk.rs`](src/walk.rs) is a good first candidate, because it is small, does no
+I/O and has a one-line specification: every step of the trace is charged to
+exactly one frame.
+
+| What Rattle offers | What it would add here |
+| --- | --- |
+| `requires` and `ensures` contracts, checked at build time | The units add up for every possible trace. Today that is tested on 19 cases and checked again on each run. |
+| Proven array indexing, without a runtime check | No bounds checks in a loop that runs up to 1.4M times. |
+| Several implementations that meet one specification | A faster walk could replace the simple one with a proof that the result is the same. |
+| A verified backend, down to x86-64 machine code | The proof covers the compiled loop, not only its source. |
+
+A proof would cover the attribution, not LiteSVM or the trace it records. Rattle
+is also an early research preview: it is not security audited, supports only
+x86-64 Linux, and takes four to six hours to build from source. So the Rust
+version stays the one you install, and a Rattle version would be compared with it
+on the same traces.
 
 ## License
 

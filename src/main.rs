@@ -1,7 +1,7 @@
 use {
     anyhow::{Context, Result},
     clap::Parser,
-    cu_diff::{Diff, Harness, Scenario, html, text},
+    cu_diff::{Diff, Harness, Scenario, markdown, text},
     std::{fs, path::PathBuf},
 };
 
@@ -19,9 +19,9 @@ struct Args {
     /// Run only the case with this name
     #[arg(short, long)]
     case: Option<String>,
-    /// Also write both flame graphs to this HTML file
-    #[arg(long, value_name = "FILE")]
-    html: Option<PathBuf>,
+    /// Also write the full report, with call trees, to this Markdown file
+    #[arg(short, long, value_name = "FILE")]
+    markdown: Option<PathBuf>,
     /// Number of changed frames to print for each case
     #[arg(short, long, default_value_t = 10)]
     limit: usize,
@@ -48,8 +48,8 @@ fn main() -> Result<()> {
         println!("{}", text(&case.name, &before, &after, &diff, args.limit));
         cases.push((case.name.as_str(), before, after, diff));
     }
-    if let Some(path) = &args.html {
-        fs::write(path, html(&cases))
+    if let Some(path) = &args.markdown {
+        fs::write(path, markdown(&cases))
             .with_context(|| format!("cannot write {}", path.display()))?;
         println!("wrote {}", path.display());
     }
