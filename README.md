@@ -131,8 +131,8 @@ all 1.4M units peaks at about 300 MB, nearly all of it the trace.
 
 ## How it is tested
 
-- Totals for 19 cases are compared with a separate LiteSVM harness that has no
-  tracing and no wrapped syscalls.
+- Totals for 19 cases are compared with numbers from a separate LiteSVM harness
+  that does not share code with cu-diff.
 - One [fixture](fixtures/regress/src/lib.rs) has known regressions, and the
   report must name exactly those.
 - [Another](fixtures/torture/src/lib.rs) covers recursion, indirect calls, nested
