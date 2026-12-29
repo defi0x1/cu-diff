@@ -1,0 +1,165 @@
+# cu-diff
+
+Explains why two builds of a Solana program cost different compute units.
+
+Give it two `.so` files and the instructions to run. It executes both in
+[LiteSVM](https://github.com/LiteSVM/litesvm), assigns every compute unit to the
+function or syscall that spent it, and lists what changed.
+
+```console
+$ cu-diff before.so after.so --scenario scenario.json --html report.html
+long: 3180 -> 4616 CU (+45.2%)
+  instructions +1280, syscalls +156
+  warning: the builds do not behave the same, different logs
+
+     change             own CU          calls  frame
+      +1285       1282 -> 2567         1 -> 1  regress::checksum
+       +156         100 -> 256         1 -> 1  sol_log_ (syscall)
+         -7             9 -> 2         1 -> 1  regress::log_input
+         +2         393 -> 395         1 -> 1  program
+```
+
+![Flame graphs of both builds on the same scale](docs/report.png)
+
+## What it does
+
+- **Measures syscalls.** Every syscall is wrapped, and the compute meter is read
+  before and after the call. Prices are never estimated.
+- **Accounts for everything.** Each case also runs in an unmodified LiteSVM. The
+  attributed units must add up to its total, or the run fails with an error.
+- **Follows CPI.** A callee's cost is shown inside the call that invoked it and
+  is counted once.
+- **Checks behavior.** A build can be cheaper because it does less. You get a
+  warning when the result, return data, accounts or logs differ.
+- **Works on stripped programs.** Functions without a symbol are named after a
+  hash of their code, so unchanged functions still line up.
+
+## Example: a hidden price
+
+The two SPL Memo programs bundled with LiteSVM show why a total is not enough:
+
+| Memo length | 1.0.0 | 4.0.0 | Instructions | Syscalls |
+| --- | ---: | ---: | ---: | ---: |
+| 5 bytes | 294 CU | 274 CU | -230 | +210 |
+| 400 bytes | 475 CU | 600 CU | -385 | +510 |
+
+Version 4.0.0 executes far fewer instructions, but it logs the memo, and
+`sol_log_` is priced by length. It is cheaper for short memos and more expensive
+for long ones.
+
+Run it yourself:
+
+```sh
+cargo run --release -- fixtures/spl_memo-1.0.0.so fixtures/spl_memo-4.0.0.so \
+  --scenario examples/memo.json
+```
+
+## Install
+
+```sh
+cargo install --locked --git https://github.com/defi0x1/cu-diff
+```
+
+Needs Rust 1.93 or newer.
+
+For readable function names, compare builds that still have their symbols.
+`cargo build-sbf` strips the file in `target/deploy`. The unstripped one is
+`target/<arch>-solana-solana/release/<name>.so`.
+
+## Scenarios
+
+```json
+{
+  "program_id": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
+  "programs": { "<address>": "other_program.so" },
+  "accounts": [
+    { "pubkey": "<address>", "lamports": 1000000, "owner": "<address>", "data": "00ff" }
+  ],
+  "cases": [
+    {
+      "name": "transfer",
+      "accounts": [{ "pubkey": "<address>", "signer": true, "writable": true }],
+      "data": "030a00000000000000"
+    }
+  ]
+}
+```
+
+Both builds are deployed at `program_id`. Data is hex, and program paths are
+relative to the file. Each case is one instruction that starts from the same
+accounts. Signatures are not checked, so you can use any address as a signer.
+LiteSVM's bundled programs, such as SPL Token and Memo, are already deployed.
+
+There are complete scenarios in [`examples`](examples).
+
+## Library
+
+```rust
+let scenario = Scenario::load("scenario.json".as_ref())?;
+let before = Harness::new(&scenario, "before.so".as_ref())?;
+let after = Harness::new(&scenario, "after.so".as_ref())?;
+for case in &scenario.cases {
+    let diff = Diff::new(&before.run(case)?, &after.run(case)?);
+    assert!(diff.root.delta() <= 0, "{} got more expensive", case.name);
+}
+```
+
+## Benchmarks
+
+`cargo bench` on an Apple M4 Pro, Rust 1.100, medians. "LiteSVM" is the same
+transaction without tracing or attribution. Both use the sBPF interpreter, since
+the JIT only supports x86-64.
+
+| Case | Compute units | LiteSVM | cu-diff |
+| --- | ---: | ---: | ---: |
+| SPL Token `Transfer` | 4,645 | 23 µs | 95 µs |
+| `regress_v2`, 256 bytes, one CPI | 4,616 | 19 µs | 61 µs |
+| Arithmetic loop | 300,143 | 0.46 ms | 4.4 ms |
+| Largest possible transaction | 1,400,000 | 2.7 ms | 28 ms |
+
+| Step | Time |
+| --- | ---: |
+| Load one build and its scenario | 2.8 ms |
+| Turn a trace of 1.4M steps into a call tree | 1.5 ms |
+| Compare two call trees (`Transfer`) | 2.9 µs |
+
+cu-diff runs each case twice, once traced and once plain to check the total. Most
+of the added time is the VM recording its trace, which takes 96 bytes per
+instruction. cu-diff reads that trace, the program text and the symbol names in
+place, without copying them. The call tree uses 24 bytes per frame. Peak memory
+for a transaction that spends all 1.4M units is about 300 MB, nearly all of it the
+trace.
+
+## How it is tested
+
+- Totals for 19 cases are compared with a separate LiteSVM harness that has no
+  tracing and no wrapped syscalls.
+- One [fixture](fixtures/regress/src/lib.rs) has known regressions, and the
+  report must name exactly those.
+- [Another](fixtures/torture/src/lib.rs) covers recursion, indirect calls, nested
+  and failing CPIs, panics, crashes and running out of units.
+- CI runs on x86-64, where programs go through the JIT, and on arm64.
+
+## Limits
+
+- Results hold for LiteSVM's runtime version and feature set. Mainnet can price
+  things differently.
+- A case is a single instruction. Transactions with several are not supported.
+- An inlined function is part of its caller.
+- Without symbols, a function that changed gets a new name. It then appears as
+  one removed and one added function.
+- The runtime takes all remaining units when a program crashes. The report shows
+  them as one separate entry, not under the function that crashed.
+
+## Related tools
+
+[`pina_profile`](https://crates.io/crates/pina_profile) profiles a single build,
+maps costs to source lines, and compares static estimates with a baseline.
+[Mollusk](https://github.com/anza-xyz/mollusk) has a compute unit bencher that
+tracks totals. cu-diff compares two executions, including measured syscall
+costs.
+
+## License
+
+[MIT](LICENSE). The third-party programs in `fixtures` are Apache-2.0, see
+[their sources](fixtures/README.md).

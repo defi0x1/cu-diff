@@ -1,0 +1,114 @@
+{
+  "program_id": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
+  "programs": {
+    "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr": "../fixtures/spl_memo-4.0.0.so"
+  },
+  "accounts": [
+    {
+      "pubkey": "4vJ9JU1bJJE96FWSJKvHsmmFADCg4gpZQff4P3bkLKi",
+      "lamports": 4000000,
+      "owner": "11111111111111111111111111111111",
+      "data": ""
+    },
+    {
+      "pubkey": "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq",
+      "lamports": 4000000,
+      "owner": "11111111111111111111111111111111",
+      "data": ""
+    }
+  ],
+  "cases": [
+    {
+      "name": "recursion",
+      "accounts": [],
+      "data": "000a"
+    },
+    {
+      "name": "callx",
+      "accounts": [],
+      "data": "0103"
+    },
+    {
+      "name": "nested-cpi",
+      "accounts": [
+        {
+          "pubkey": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN"
+        },
+        {
+          "pubkey": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
+        }
+      ],
+      "data": "0202"
+    },
+    {
+      "name": "sibling-cpi",
+      "accounts": [
+        {
+          "pubkey": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
+        }
+      ],
+      "data": "03"
+    },
+    {
+      "name": "builtin-cpi",
+      "accounts": [
+        {
+          "pubkey": "4vJ9JU1bJJE96FWSJKvHsmmFADCg4gpZQff4P3bkLKi",
+          "signer": true,
+          "writable": true
+        },
+        {
+          "pubkey": "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq",
+          "writable": true
+        },
+        {
+          "pubkey": "11111111111111111111111111111111"
+        }
+      ],
+      "data": "04"
+    },
+    {
+      "name": "cpi-failure",
+      "accounts": [
+        {
+          "pubkey": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
+        }
+      ],
+      "data": "05"
+    },
+    {
+      "name": "syscall-failure",
+      "accounts": [],
+      "data": "06"
+    },
+    {
+      "name": "panic",
+      "accounts": [],
+      "data": "07"
+    },
+    {
+      "name": "exhaustion",
+      "accounts": [],
+      "data": "08"
+    },
+    {
+      "name": "hot-loop",
+      "accounts": [],
+      "data": "09f8240100"
+    },
+    {
+      "name": "crash",
+      "accounts": [],
+      "data": "0046"
+    },
+    {
+      "name": "cpi-crash",
+      "accounts": [
+        {
+          "pubkey": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN"
+        }
+      ],
+      "data": "0a"
+    }
+  ]
+}
